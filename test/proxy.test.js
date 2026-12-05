@@ -218,9 +218,14 @@ async function run() {
   const ok0013 = await callProxy({ troopId: '0013', action: 'login', login_id: '1234560001', password: 'member-password' });
   assert.strictEqual(ok0013.statusCode, 200);
   assert.strictEqual(fetchUrl0013, 'https://script.google.com/macros/s/AKfyc_TEST_DEPLOYMENT/exec');
-  const load0013 = await callProxy({ troopId: '0013', action: 'load' });
+  // 2026-12-05 PDPO：匿名 load 已被憑證閘攔截（401），呢度改用有效 token
+  // 確認「domain-scoped URL 註冊原樣、GET 仍行 canonical /macros/ 形式」。
+  const load0013 = await callProxy({ troopId: '0013', action: 'load', token: 'raw-gas-token-0013' });
   assert.strictEqual(load0013.statusCode, 200);
   assert(fetchUrl0013.startsWith('https://script.google.com/macros/s/AKfyc_TEST_DEPLOYMENT/exec?action=load'), fetchUrl0013);
+  const anonLoad0013 = await callProxy({ troopId: '0013', action: 'load' });
+  assert.strictEqual(anonLoad0013.statusCode, 401, '匿名 load 必須 401（PDPO 修補）');
+  assert.strictEqual(anonLoad0013.body.code, 'NO_CREDENTIALS');
   console.log('  [PASS] domain-scoped URL registers verbatim but POST/GET go to the canonical /macros/ form');
 
   console.log('\n8. A Google sign-in wall upstream is named, other HTML stays generic');

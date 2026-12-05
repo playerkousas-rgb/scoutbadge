@@ -140,11 +140,16 @@ async function run() {
     status: 200,
     text: async () => JSON.stringify({ success: false, error: 'Token 無效或過期', code: 401 })
   });
-  const forwarded = await callProxy({ troopId: '0082', action: 'load' });
+  // 2026-12-05 PDPO：匿名 load 已被憑證閘攔截，透傳測試改用 token 攜行到上游。
+  const forwarded = await callProxy({ troopId: '0082', action: 'load', token: 'raw-gas-token' });
   assert.strictEqual(forwarded.statusCode, 200);
   assert.strictEqual(forwarded.body.code, 'AUTH_EXPIRED');
   assert.strictEqual(forwarded.body.legacyCode, 401);
   assert.strictEqual(forwarded.body.error, 'Token 無效或過期');
+
+  const anonDenied = await callProxy({ troopId: '0082', action: 'load' });
+  assert.strictEqual(anonDenied.statusCode, 401, '匿名 load 必須 401（PDPO 修補）');
+  assert.strictEqual(anonDenied.body.code, 'NO_CREDENTIALS');
 
   global.fetch = async () => ({
     status: 200,
@@ -158,7 +163,7 @@ async function run() {
     status: 200,
     text: async () => JSON.stringify({ success: false, error: '未授權：缺少 API Key 或有效簽名', code: 403 })
   });
-  const denied = await callProxy({ troopId: '0082', action: 'load' });
+  const denied = await callProxy({ troopId: '0082', action: 'load', token: 'raw-gas-token' });
   assert.strictEqual(denied.body.code, 403, 'numeric leaf 403 must stay numeric');
 
   global.fetch = async () => ({
@@ -173,10 +178,12 @@ async function run() {
     status: 200,
     text: async () => JSON.stringify({ success: true, duplicate: true, request_id: 'REQ_1', status: 'pending' })
   });
+  // 2026-12-05 PDPO：requestComplete 屬非公開 action，要帶憑證先到上游
+  // （空字串 token 唔再算憑證）。
   const dupPass = await callProxy({
     troopId: '0082',
     action: 'requestComplete',
-    token: '',
+    token: 'raw-gas-token',
     itemId: 'L1-M1',
     requested_date: '2026-11-06'
   });
@@ -184,7 +191,7 @@ async function run() {
   assert.deepStrictEqual(dupPass.body, { success: true, duplicate: true, request_id: 'REQ_1', status: 'pending' });
 
   global.fetch = async () => { throw new Error('local-only must not reach GAS'); };
-  const blocked = await callProxy({ troopId: '0082', action: 'requestComplete', itemId: 'OT-LD-3', requested_date: '2026-11-06' });
+  const blocked = await callProxy({ troopId: '0082', action: 'requestComplete', token: 'raw-gas-token', itemId: 'OT-LD-3', requested_date: '2026-11-06' });
   assert.strictEqual(blocked.statusCode, 400);
   assert.strictEqual(blocked.body.code, 'VALIDATION');
   assert.strictEqual(blocked.body.localOnly, true);

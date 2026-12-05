@@ -149,16 +149,22 @@ async function run() {
     assert.strictEqual(load.data.view_as, 'member');
     ok('standalone 基線：密碼登入 + load 照常');
 
-    // ---- getRegistrySafe（02：無密碼）----
-    const reg = await proxy({ troopId: '0082', action: 'getRegistrySafe' });
-    assert.strictEqual(reg.data.success, true);
+    // ---- getRegistrySafe（02：apikey ＋ 領袖 token 並存；匿名一律拒）----
+    // 2026-12-05 PDPO：代理面匿名攔截（401），GAS 面要求領袖 token。
+    const anonReg = await proxy({ troopId: '0082', action: 'getRegistrySafe' });
+    assert.strictEqual(anonReg.status, 401, JSON.stringify(anonReg.data));
+    assert.strictEqual(anonReg.data.code, 'NO_CREDENTIALS');
+    const leaderLogin = await proxy({ troopId: '0082', action: 'login', login_id: 'leader@example.org', password: 'PassA!234567' });
+    assert.strictEqual(leaderLogin.data.success, true, JSON.stringify(leaderLogin.data));
+    const reg = await proxy({ troopId: '0082', action: 'getRegistrySafe', token: leaderLogin.data.token });
+    assert.strictEqual(reg.data.success, true, JSON.stringify(reg.data));
     assert(Array.isArray(reg.data.members));
     assert(reg.data.members.some((m) => m.scoutId === '1234560001'));
     for (const m of reg.data.members) {
       assert.strictEqual(m.password_hash, undefined);
       assert.strictEqual(m.token, undefined);
     }
-    ok('getRegistrySafe：server-side 名冊無密碼／無 token');
+    ok('getRegistrySafe：匿名 401；領袖 token 先攞到 server-side 名冊（無密碼／無 token 欄位）');
 
     // ---- 信任鏈 sig：成員 ----
     const nowS = Math.floor(Date.now() / 1000);

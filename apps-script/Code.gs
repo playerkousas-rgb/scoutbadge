@@ -1690,6 +1690,18 @@ function handleSignedImport(body,actor){
 }
 
 // ===== API =====
+// 2026-12-05 PDPO 事件：一般用戶分支嘅讀取越權閘（getOtherBadges／getServiceRecords）。
+// 樣板＝家長分支 handleParentAction 入面嘅 canSee 檢查：
+//   · targetScoutId 缺省＝自己
+//   · 領袖（role level ≥ 40）可讀任何人
+//   · 非領袖而 targetScoutId ≠ 自己 → 回 null，調用方回 403
+// 家長 sig bearer 唔走呢度（handleParentAction 已有子女聯集 canSee 檢查）。
+function readTargetScoutId_(body,user,scoutId){
+  const target=String((body&&body.targetScoutId)||scoutId||'');
+  if(getRoleLevel(user&&user.role)>=40) return target;
+  if(normalizeScoutId(target)===normalizeScoutId(scoutId)) return target;
+  return null;
+}
 function doGet(e){
   const params=aliasLegacyScoutId_((e&&e.parameter)||{});
   const action=String(params.action||'');
@@ -1711,6 +1723,10 @@ function doGet(e){
     if(!loadUser && auth.identity && auth.identity.kind==='parent'){
       loadUser={scoutId:null, role:'parent', can_tick:false, children:auth.identity.children};
     }
+    // 2026-12-05 PDPO 事件：冇有效 token 又冇有效 sig（只有代理注入嘅 API Key）
+    // → 一律拒絕，唔可以再 handleLoad(null)（否則回傳全旅 members／progress／
+    // 全部人活動履歷）。回應結構不變，仍然係 JSON success:false。
+    if(!loadUser) return jsonResponse({success:false,error:'未授權：缺少有效登入憑證',code:'AUTH_EXPIRED',errorCode:'AUTH_EXPIRED',legacyCode:401});
     return handleLoad(loadUser);
   }
   if(action==='health' || action==='diagnose' || action==='checkSheets'){
@@ -1783,7 +1799,13 @@ function doPost(e){
       return jsonResponse({success:true,auth_mode:'token',token:token,user:withLegacyScoutId_(u)});
     }
     if(action==='getRegistrySafe'){
+      // 2026-12-05 PDPO 事件：API Key 只係「代理身份」，唔等於用戶授權。
+      // 收窄為 apikey ＋ 有效領袖 token 並存；代理面嘅匿名攔截由 /api/proxy
+      // 嘅憑證閘處理，呢度係第二層（即使有人直接打 /exec 都要領袖 token）。
       if(!body.apikey || String(body.apikey)!==getApiKey()) return jsonResponse({success:false,error:'未授權：getRegistrySafe 只接受 API Key',code:403});
+      const regTkId=body.token?validateToken(String(body.token)):null;
+      const regUser=regTkId?getUser(regTkId):null;
+      if(!regUser || getRoleLevel(regUser.role)<40) return jsonResponse({success:false,error:'未授權：getRegistrySafe 需要領袖登入',code:403});
       return jsonResponse({success:true,members:getMembers()});
     }
 
@@ -1951,7 +1973,11 @@ function doPost(e){
     if(action==='getMembers'){ return jsonResponse({success:true,members:getMembers()}); }
     if(action==='getPendingRequests'){ if(getRoleLevel(user.role)<0) return jsonResponse({success:false,error:'權限不足'}); return handleGetPendingRequests(); }
     if(action==='reviewRequest'){ if(!canTickUser_(user)) return jsonResponse({success:false,error:TICK_PERMISSION_ERROR}); return handleReviewRequest(body.request_id, body.decision, body.review_note, scoutId, body.confirmed_date); }
-    if(action==='getOtherBadges'){ return handleGetOtherBadges(body.targetScoutId||scoutId); }
+    if(action==='getOtherBadges'){
+      const obTarget=readTargetScoutId_(body,user,scoutId);
+      if(obTarget===null) return jsonResponse({success:false,error:'無權查看其他團員的獎章',code:403});
+      return handleGetOtherBadges(obTarget);
+    }
     if(action==='getApplications'){ if(getRoleLevel(user.role)<40) return jsonResponse({success:false,error:'權限不足，需團長/支部領袖'}); return handleGetApplications(); }
     if(action==='reviewApplication'){ if(getRoleLevel(user.role)<40) return jsonResponse({success:false,error:'權限不足'}); return handleReviewApplication(body.app_id,body.decision,body.review_note,user,body.temp_password); }
     if(action==='getConfig'){
@@ -1964,7 +1990,12 @@ function doPost(e){
   if(!canTickUser_(user)) return jsonResponse({success:false,error:TICK_PERMISSION_ERROR});
   return handleAddServiceRecord(body.record,scoutId);
 }
-    if(action==='getServiceRecords'){ return handleGetServiceRecords(body.targetScoutId||scoutId); }
+    if(action==='getServiceRecords'){
+      // 同 getOtherBadges：非領袖只可讀自己（缺省 targetScoutId＝自己）。
+      const svcTarget=readTargetScoutId_(body,user,scoutId);
+      if(svcTarget===null) return jsonResponse({success:false,error:'無權查看其他團員的服務紀錄',code:403});
+      return handleGetServiceRecords(svcTarget);
+    }
     if(action==='getAuditLog'){ if(getRoleLevel(user.role)<40) return jsonResponse({success:false,error:'權限不足'}); return handleGetAuditLog(); }
     if(action==='getApprovalHistory'){ if(getRoleLevel(user.role)<40) return jsonResponse({success:false,error:'權限不足'}); return handleGetApprovalHistory(); }
     if(action==='updateUserRole'){

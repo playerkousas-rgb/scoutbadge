@@ -3,6 +3,42 @@
 版號、歷史更新及開發背景集中保留在 Git，不放入可下載的 GS 或用戶提示。
 本文件不納入網站部署：`build.js` 只發布本目錄的 `Code.gs`，`.vercelignore` 亦排除其餘檔案。
 
+## 2026-12-05：PDPO 匿名資料外洩修補（憑證閘，未 bump 版號）
+
+- **事件（已 code review 核實＋本地實測重現）**：Vercel 代理 `api/proxy.js` 的 `PUBLIC_ACTIONS`
+  曾包含 `load`／`getMembers`／`getConfig`／`getOtherBadges`／`getRegistrySafe`，而
+  `sanitizeForwardPayload()` 會無條件把伺服器端 `TROOP_<id>_APIKEY` 注入轉發內容、
+  `getUpstream()` 再把 apikey 掛上 query ⇒ **任何人唔登入都可以借用旅團 API Key 讀到
+  全旅資料**：成員名單、進度、待批、其他獎章，以及**全部人**嘅活動履歷
+  （`handleLoad(null)` 對 `getLogRecordsList(null,false,undefined)` 嘅過濾條件唔生效）。
+  第二條匿名路：`getRegistrySafe` 只認 apikey，代理代注入 ⇒ 匿名攞全份名冊。
+- **修正 A（代理面）**：`PUBLIC_ACTIONS` 只餘 `login`／`apply`／`requestPasswordReset`／
+  `confirmPasswordReset`／`getLoginMode`／`ecStatus`／`health`／`healthCheck`／`portalLogin`／
+  `getDownstreamAccess`／`getAllowLocalLogin`／`submitFeedback`；所有資料讀取改入
+  `AUTH_ACTIONS`，並喺 `sanitizeForwardPayload()` **之前**加憑證閘：非公開 action 冇
+  token／冇上游 sig（`sig+sig_ts+sig_nonce`）／冇家長 portal sig → 即回
+  `401 需要登入 / NO_CREDENTIALS`，**零上游 fetch**。原 `AUTH_ACTIONS` set 查核保留作第二層；
+  `PASSWORD_RESET_PUBLIC_ACTIONS` 嘅剝欄位邏輯不變。
+- **修正 B（GAS 面）**：`doGet` `action=load` 冇有效 token 又冇有效 sig → 直接拒絕，
+  唔再 `handleLoad(null)`；**家長 sig bearer 同有效簽章兩條路徑保留**。
+- **修正 C**：`getRegistrySafe` 收窄為 **apikey ＋ 有效領袖 token 並存**（API Key 只係
+  代理身份，唔等於用戶授權）。
+- **修正 D（連帶越權）**：`getOtherBadges`／`getServiceRecords` 原本直接用
+  `body.targetScoutId`，任何已登入團員可讀**他人**獎章／服務紀錄；現照家長分支
+  `canSee` 樣板收窄：`targetScoutId` 缺省＝自己、非領袖且目標≠自己 → `403`。
+- **用戶影響（三點）**：
+  1. **未登入首頁不再預載資料**（`load`／`getConfig` 匿名 → 401，前端本已走 cache／空白回退）。
+  2. **成員不能再讀他人獎章／服務紀錄**（只影響越權讀取；領袖、家長照舊）。
+  3. **舊 Portal 跳轉待另案**（`getDownstreamAccess` 維持公開以免即時斷；舊 Portal
+     入口遷移另案處理）。
+- **回歸測試**：新增 `test/proxy-whitelist.test.mjs`（18 條，已納入 `npm test`），
+  全部用 fetch stub／`test/gasvm.js` 本地 harness，**零真實資料、零真站測試**。
+  反向驗證（換回修補前 `api/proxy.js`）：第 6–9 條必 fail（第 10 條垃圾 token 修前已由
+  session unwrap＋GAS token 檢查雙重擋住，屬本來就安全）。
+- **版本**：`GS_VERSION` 維持 `6.7.0`、`GS_INIT_REQUIRED` 不變（無新工作表、無初始化、
+  不改 Sheet 結構／env／Script Properties／部署 URL）。既有旅團須覆寫 `Code.gs` 並為
+  既有 Web App **建立新版本**先生效；Vercel 側重新部署 `api/proxy.js` 生效。
+
 ## 2026-11-20：勾選授權及登入修正（GS 6.7.0）
 
 - **已核實**：舊版 save／saveOtherBadge 未檢查登入帳戶的角色或 can_tick，API Key 與 token 同時存在時尤其容易繞過；其餘勾選／審批路徑只檢查角色。前端授權及修改小隊時會強制改成 member。

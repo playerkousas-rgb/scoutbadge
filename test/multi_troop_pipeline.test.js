@@ -80,7 +80,8 @@ async function run() {
   assert(!html.body.error.includes('upstream failure'));
   console.log('  [PASS] upstream HTML is converted to a generic response without internals');
 
-  const timeout = await invoke({ troopId: '0085', action: 'save' });
+  // 2026-12-05 PDPO：非公開 action 要帶憑證先可到上游，逾時路徑改用 token 攜行。
+  const timeout = await invoke({ troopId: '0085', action: 'save', token: 'raw-gas-token' });
   assert.strictEqual(timeout.statusCode, 504);
   assert.strictEqual(timeout.body.success, false);
   console.log('  [PASS] upstream timeout is handled cleanly');

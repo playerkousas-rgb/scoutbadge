@@ -120,7 +120,9 @@ function snapshotRows(backend, names) {
   console.log('[PASS] ecStatus 回報已初始化版本');
 
   // ---- load 回報 gsVersion 和 initializedGsVersion ----
-  const load = backend.get({ action: 'load', apikey: 'TESTKEY123' });
+  // 2026-12-05 PDPO：GET load 要有效 token／sig（apikey 唔再等於授權），
+  // 用種入嘅 token-user（喺 originalRows 快照之前已寫入，唔影響資料保全斷言）。
+  const load = backend.get({ action: 'load', apikey: 'TESTKEY123', token: 'token-user' });
   assert.equal(load.success, true);
   assert.equal(load.gsVersion, before.gsVersion);
   assert.equal(load.initializedGsVersion, before.gsVersion);
