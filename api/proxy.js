@@ -43,23 +43,26 @@ function upstreamTimeoutMs(action) {
 }
 
 // 公開入口白名單（未登入可呼叫；其中忘記密碼兩個 action 會強制剝除任何 token／自報身分欄位）
+// 2026-12-05 PDPO 事件收緊：白名單只餘登入／申請／忘記密碼／健康檢查／版本查詢／
+// 舊 Portal 掣等「非資料讀取」入口。所有資料讀取（load／getMembers／getConfig／
+// getOtherBadges／getRegistrySafe／getServiceRecords／getLogRecords／getAllUsers …）
+// 一律移出白名單，改由下方「憑證閘」把關——未登入請求唔會再借用 server-side
+// TROOP_<id>_APIKEY 打到旅團後端（未登入首頁不再預載資料）。
 const PUBLIC_ACTIONS = new Set([
   'login',
   'apply',
-  'logout',
   'requestPasswordReset',
   'confirmPasswordReset',
-  'load',
   'ecStatus',
   'health',
   'healthCheck',
   'getLoginMode',
   'getAllowLocalLogin',
-  'getMembers',
-  'getConfig',
-  'getOtherBadges',
-  'getRegistrySafe',
-  'portalLogin'
+  // 舊 Portal／上游讀掣值：掣值本身已由 getLoginMode 匿名暴露，維持公開以免
+  // 舊 Portal 跳轉即時斷（舊 Portal 跳轉另案處理）。
+  'getDownstreamAccess',
+  'portalLogin',
+  'submitFeedback'
 ]);
 
 const PASSWORD_RESET_PUBLIC_ACTIONS = new Set([
@@ -67,8 +70,18 @@ const PASSWORD_RESET_PUBLIC_ACTIONS = new Set([
   'confirmPasswordReset'
 ]);
 
-// 需憑證（session token 或上游／家長 HMAC 簽章）方可操作的後端 action 白名單
+// 需憑證（session token 或上游／家長 HMAC 簽章）方可操作的後端 action 白名單。
+// 注意：呢個 set 只係「動作登記表」（第二層查核），真正嘅憑證閘係 handler 內
+// sanitizeForwardPayload() 之前嘅 NO_CREDENTIALS 檢查。
 const AUTH_ACTIONS = new Set([
+  // 資料讀取：由 PUBLIC_ACTIONS 移入，配合憑證閘（load／getMembers／getConfig／
+  // getOtherBadges／getRegistrySafe 以前係公開入口，可被匿名借用 API key 讀全旅資料）
+  'load',
+  'getMembers',
+  'getConfig',
+  'getOtherBadges',
+  'getRegistrySafe',
+  'logout',
   'save',
   'saveOtherBadge',
   'requestComplete',
@@ -108,7 +121,6 @@ const AUTH_ACTIONS = new Set([
   'getLinkState',
   'setLocalLogin',
   'setAllowLocalLogin',
-  'getDownstreamAccess',
   'setDownstreamAccess',
   'checkSheets',
   'diagnose',
@@ -567,6 +579,20 @@ module.exports = async function handler(req, res) {
 
     const troopConfig = getTroopConfig(troopId);
     if (!troopConfig) return fail(res, 404, '找不到指定旅團', 'NOT_FOUND');
+
+    // 憑證閘（2026-12-05 PDPO 事件）：非公開 action 必須帶任一憑證先可繼續——
+    //   · session token（瀏覽器登入）／上游 HMAC sig（sig+sig_ts+sig_nonce）／
+    //   · 家長 portal sig bearer（childId+sub+scope+exp+sig）。
+    // 唔係就即刻 401，絕唔會呼叫 sanitizeForwardPayload()——即係話匿名請求
+    // 再也借唔到 server-side TROOP_<id>_APIKEY 去讀旅團資料（零上游 fetch）。
+    // 位置喺 troopConfig 之後：未知旅團仍然先回 404（唔改既有錯誤碼合約）。
+    const hasToken = typeof payload.token === 'string' && payload.token.length > 0;
+    const hasUpstreamSig = !!(payload.sig && payload.sig_ts && payload.sig_nonce);
+    const isPortalSig = !!(payload.childId && payload.sub && payload.scope && payload.exp && payload.sig);
+    if (!PUBLIC_ACTIONS.has(action) && !hasToken && !hasUpstreamSig && !isPortalSig) {
+      logResult({ troopId, action, status: 401, startedAt, success: false, central: false });
+      return fail(res, 401, '需要登入', 'NO_CREDENTIALS');
+    }
 
     centralSubjectId = action === 'login' ? centralSubject(payload.login_id) : null;
     central = centralSubjectId !== null;

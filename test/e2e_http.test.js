@@ -222,15 +222,26 @@ async function run() {
     ok('troop A token rejected on troop B');
 
     // --- save with server-injected apikey ---
+    // 2026-12-05 PDPO：非公開 action 要帶憑證，save 改用登入 token 攜行
+    // （伺服器注入 apikey 嘅行為維持不變）。
     const save = await proxy(BASE, {
       troopId: '0082', action: 'save',
+      token: memberToken,
       changes: [{ scoutId: '1234560001', item: 'X', done: true }],
       confirmer: '陳大文'
     });
     assert.strictEqual(save.status, 200);
     assert.strictEqual(save.data.success, true);
     assert.strictEqual(save.data.saved, 1);
-    ok('save succeeds with server-injected apikey');
+    ok('save succeeds with token + server-injected apikey');
+    const anonSave = await proxy(BASE, {
+      troopId: '0082', action: 'save',
+      changes: [{ scoutId: '1234560001', item: 'X', done: true }],
+      confirmer: '陳大文'
+    });
+    assert.strictEqual(anonSave.status, 401, '匿名 save 必須 401（PDPO 修補）');
+    assert.strictEqual(anonSave.data.code, 'NO_CREDENTIALS');
+    ok('anonymous save is refused with NO_CREDENTIALS (zero upstream calls)');
 
     // --- leader flow ---
     const leaderLogin = await proxy(BASE, { troopId: '0082', action: 'login', login_id: 'leader@example.org', password: 'PassA!234567' });

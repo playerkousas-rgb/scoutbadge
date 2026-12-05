@@ -306,8 +306,10 @@ function run() {
     const login = postTo(node, { action: 'login', login_id: '1234560001', password: 'OldPass123', apikey: 'sc_standalone_key_0003' });
     assert.strictEqual(login.success, true, '直接入口開放時登入照舊');
     assert.ok(String(login.token).length > 10);
-    const load = getFrom(node, { action: 'load', apikey: 'sc_standalone_key_0003' });
-    assert.strictEqual(load.success, true, 'GET load 照舊');
+    // 2026-12-05 PDPO：GET load 要有效 token／sig（apikey 唔再等於授權），
+    // 用上一步登入攞到嘅 token 確認「登入後 GET load 照舊」。
+    const load = getFrom(node, { action: 'load', apikey: 'sc_standalone_key_0003', token: login.token });
+    assert.strictEqual(load.success, true, 'GET load 照舊（帶 token）');
     const leaderLogin = postTo(node, { action: 'login', login_id: 'leader@example.org', password: 'LeaderPass456', apikey: 'sc_standalone_key_0003' });
     assert.strictEqual(leaderLogin.success, true);
     const users = postTo(node, { action: 'getAllUsers', token: leaderLogin.token, apikey: 'sc_standalone_key_0003' });

@@ -134,7 +134,8 @@ console.log('\n3. 回應同時提供 scoutId 及 ymis');
   assert.ok(m && m.ymis === '1234560010', 'getMembers 每筆都要有 ymis 鏡像');
 
   // 旅系統上游以 API Key 拉名冊（getRegistrySafe）亦要有鏡像
-  const reg = gas.post({ action: 'getRegistrySafe', apikey: API_KEY });
+  // 2026-12-05 PDPO：getRegistrySafe 收窄為 apikey ＋ 領袖 token 並存
+  const reg = gas.post({ action: 'getRegistrySafe', apikey: API_KEY, token });
   const r0 = reg.members.find((x) => x.scoutId === '1234560010');
   assert.ok(r0 && r0.ymis === '1234560010', 'getRegistrySafe 每筆都要有 ymis 鏡像');
 
