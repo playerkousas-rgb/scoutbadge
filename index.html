@@ -2243,7 +2243,7 @@ let itemsData=null,progressFlat={},progressRich={},members=[],pendingChanges=[],
  *   ok          全部完成（前端顯示綠色「已核對」）
  *   unchecked   尚未核對（沒有任何回報）
  */
-const GS_LATEST=Object.freeze({updated:'2026-11-20',gsVersion:'6.7.0',initializeRequired:false});
+const GS_LATEST=Object.freeze({updated:'2026-12-06',gsVersion:'6.7.1',initializeRequired:false});
 let backendReleaseState={code:'unchecked',gsVersion:'',initializedGsVersion:''};
 
 function compareVersions(a, b) {
@@ -2319,6 +2319,13 @@ function renderReleaseNotices() {
   if (loginEl) loginEl.innerHTML = loginHTML;
   if (mainEl) mainEl.innerHTML = mainHTML;
 }
+// 本版說明（寫死中英字串，唔經 i18n_dict.tsv）：三個公告位置（首頁／登入頁／登入後主頁）
+// 共用同一句，避免前後不一致。
+function releaseNoteText_(inEn) {
+  return inEn()
+    ? 'This release closes a privacy gap: a signed-in member could read the whole troop’s progress directly from the API. The filter now runs on the backend. No reinitialisation needed; existing working Sheets do not need initializeSheets().'
+    : '本版修補：成員以前可直接讀取全旅進度，現已改由後端按私隱設定過濾。毋須重跑初始化；已正常運作的 Sheet 不必再執行 initializeSheets()。';
+}
 function renderHomeReleaseNotice(st, inEn) {
   const latest = GS_LATEST;
   const head = inEn() ? '📦 Latest Update' : '📦 最新更新公告';
@@ -2347,7 +2354,7 @@ function renderHomeReleaseNotice(st, inEn) {
   if (slowWarn) statusHTML += '<div class="release-status" style="color:var(--red)">' + slowWarn + '</div>';
   return '<div class="release-notice release-' + st.code + '">' +
     '<div class="release-head"><span>' + head + '</span><span class="release-chip">' + updated + ': ' + latest.updated + '</span><span class="release-chip">' + gsLabel + ': ' + latest.gsVersion + '</span></div>' +
-    '<div class="release-summary">' + noPatch + '</div>' +
+    '<div class="release-summary">' + noPatch + ' ' + releaseNoteText_(inEn) + '</div>' +
     statusHTML +
     '<details><summary>' + stepsTitle + '</summary><ol>' + steps.split('→').map(function(s){return '<li>'+s.trim()+'</li>';}).join('') + '</ol>' + (latest.initializeRequired ? '<p>' + initRequired + '</p>' : '') + '</details>' +
     '<div class="release-actions"><a href="apps-script/Code.gs" download="Code.gs" class="btn btn-primary btn-sm">' + download + '</a></div>' +
@@ -2385,7 +2392,7 @@ function renderMainReleaseNotice(st, inEn) {
   if (slowWarn) statusHTML += '<div class="release-status" style="color:var(--red)">' + slowWarn + '</div>';
   return '<div class="release-notice release-' + st.code + '">' +
     '<div class="release-head"><span>' + head + '</span><span class="release-chip">' + updated + ': ' + latest.updated + '</span><span class="release-chip">' + gsLabel + ': ' + latest.gsVersion + '</span></div>' +
-    '<div class="release-summary">' + noPatch + '</div>' +
+    '<div class="release-summary">' + noPatch + ' ' + releaseNoteText_(inEn) + '</div>' +
     statusHTML +
     '<details><summary>' + stepsTitle + '</summary><ol>' + steps.split('→').map(function(s){return '<li>'+s.trim()+'</li>';}).join('') + '</ol>' + (latest.initializeRequired ? '<p>' + initRequired + '</p>' : '') + '</details>' +
     '<div class="release-actions"><a href="apps-script/Code.gs" download="Code.gs" class="btn btn-primary btn-sm">' + download + '</a><button class="btn btn-secondary btn-sm" onclick="checkBackendRelease()">' + recheck + '</button></div>' +

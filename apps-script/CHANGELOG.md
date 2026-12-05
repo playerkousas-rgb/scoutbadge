@@ -3,6 +3,36 @@
 版號、歷史更新及開發背景集中保留在 Git，不放入可下載的 GS 或用戶提示。
 本文件不納入網站部署：`build.js` 只發布本目錄的 `Code.gs`，`.vercelignore` 亦排除其餘檔案。
 
+## 2026-12-06：成員越權讀取全團進度修補（後端 fail-closed，GS 6.7.1）
+
+- **問題（已實測）**：`doGet?action=load` 對**任何已登入成員**回傳全旅
+  `members`／`progress`／`flatProgress`／`otherBadges`／`pendingRequests`。
+  前端 `index.html` 嘅小隊／私隱過濾只做喺 UI，**直接打 API 就完全繞過**：
+  普通成員甲（無任何特權）→ members=5（全旅）、progress 鍵含乙同丙。
+- **修正（只改 `apps-script/Code.gs`）**：
+  - 新增 `memberVisibilityPolicy_()`／`isSquadLeaderUser_()`／`membersForUser_()`，
+    `handleLoad()` 內按 policy 過濾 `members`／`progress`／`flatProgress`／
+    `otherBadges`／`pendingRequests`。
+  - policy：`allow_member_view_others` 係**總開關**（未設／false ⇒ 只見自己，fail-closed）；
+    `member_progress_scope` = `private`（自己）／`team`（同小隊）／
+    `team_leaders`（小隊職務先見同小隊）／`troop`（全旅）。
+  - **領袖（role level ≥ 40）同獲授權勾選者（can_tick）照舊見全旅**；家長分支維持子女聯集。
+  - **連帶缺口一併堵**：`action='getMembers'`（一般用戶分支）以前回全份名單
+    **含所有人電郵**，現與 `load` 共用 `membersForUser_()`；家長分支 `getMembers`
+    收窄為只回自己子女。旅系統簽名路徑（`handleSignedRequest`）不變。
+  - **唔喺 proxy 加限制**：`scope=team` 要知道邊個同邊個同小隊，proxy 唔應該讀 leaf 成員資料，閘必須喺 GS。
+- **用戶影響**：
+  1. 普通成員登入後只見到私隱設定範圍內嘅人（預設：只見自己）；領袖、家長體驗不變。
+  2. 未設定過嘅旅團（預設 private）成員由「見全旅」變「只見自己」——**刻意 fail-closed**，
+     旅長想開放要喺系統設定開 `allow_member_view_others` 再揀 scope。
+  3. 前端 UI 行為不變（UI 過濾仍然保留，只係後端補上真正權限）。
+- **版本／通知**：`GS_VERSION = 6.7.1`、`GS_RELEASE_DATE = 2026-12-06`、
+  `GS_INIT_REQUIRED = false`；前端 `GS_LATEST`（`index.html:2246`）與三個公告位置
+  （首頁／登入頁／登入後主頁，寫死中英字串）、`docs/LEADER_GUIDE.md` 中英段落、
+  `README.md` 同一 commit 同步。**毋須重跑初始化**（無新工作表）。
+- **回歸測試**：新增 `test/member-visibility.test.js`（12 項，已納入 `npm test`），
+  含反向驗證（clamp 失效 → 測試 1／4 必 fail）；全部本地 gasvm，零真實資料。
+
 ## 2026-12-05：PDPO 匿名資料外洩修補（憑證閘，未 bump 版號）
 
 - **事件（已 code review 核實＋本地實測重現）**：Vercel 代理 `api/proxy.js` 的 `PUBLIC_ACTIONS`

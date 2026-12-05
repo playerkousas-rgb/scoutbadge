@@ -24,8 +24,8 @@ const SUPER_VERIFY_URL = 'https://scoutbadge.vercel.app/api/verify-super-ticket'
 // INITIALIZED_GS_VERSION（Script Property）只在 initializeSheets() 成功走完最後一步才寫入，
 // 表示「此 GS 版本的初始化已完成」。initializeSheets() 只做增補（缺表／缺欄位標題／缺預設管理員），
 // 不刪除、不改寫任何既有用戶、進度、紀錄或金鑰資料（見 docs/LEADER_GUIDE.md「資料保全規則」）。
-const GS_VERSION = '6.7.0';
-const GS_RELEASE_DATE = '2026-11-20';
+const GS_VERSION = '6.7.1';
+const GS_RELEASE_DATE = '2026-12-06';
 const GS_INIT_REQUIRED = false;
 const GS_INIT_PROP = 'INITIALIZED_GS_VERSION';
 function gsVersionInfo_(){
@@ -1136,7 +1136,8 @@ function handleParentAction(action, body, ident){
     if(!canSee(t)) return jsonResponse({success:false,error:'家長帳號只能查看自己子女',code:403});
     return handleGetServiceRecords(t);
   }
-  if(action==='getMembers'){ return jsonResponse({success:true,members:getMembers()}); }
+  // 家長名單同樣收窄為「自己子女」（與 canSee 同一準則，fail-closed）
+  if(action==='getMembers'){ return jsonResponse({success:true,members:getMembers().filter(function(m){ return ident.children.indexOf(String(m.scoutId))>=0; })}); }
   if(action==='logout'){ return jsonResponse({success:true}); }
   return jsonResponse({success:false,error:'家長帳號不支援此操作',code:403});
 }
@@ -1970,7 +1971,9 @@ function doPost(e){
       if(getRoleLevel(user.role)<40) return jsonResponse({success:false,error:'權限不足，只有領袖可管理用戶'});
       return jsonResponse({success:true,users:getAllUsers()});
     }
-    if(action==='getMembers'){ return jsonResponse({success:true,members:getMembers()}); }
+    // 2026-12-06 私隱修補：名單（含電郵）同 load 用同一套可見範圍，
+    // 唔可以「load 過咗、getMembers 照漏全團」。
+    if(action==='getMembers'){ return jsonResponse({success:true,members:membersForUser_(user)}); }
     if(action==='getPendingRequests'){ if(getRoleLevel(user.role)<0) return jsonResponse({success:false,error:'權限不足'}); return handleGetPendingRequests(); }
     if(action==='reviewRequest'){ if(!canTickUser_(user)) return jsonResponse({success:false,error:TICK_PERMISSION_ERROR}); return handleReviewRequest(body.request_id, body.decision, body.review_note, scoutId, body.confirmed_date); }
     if(action==='getOtherBadges'){
@@ -3233,6 +3236,52 @@ function getMembers(){
   const uSheet=getSheet().getSheetByName('Users'); if(uSheet){ const data=uSheet.getDataRange().getValues(); for(let i=1;i<data.length;i++){ const y=normalizeScoutId(data[i][0]); if(isActiveStatus(data[i][11]) && y && !isSuperAdminReserved(y)){ if(!seen[y]){ seen[y]=true; members.push(withLegacyScoutId_({scoutId:y,name:data[i][1]?data[i][1].toString():'',email:data[i][2]?String(data[i][2]):'',squad:data[i][13]?data[i][13].toString():''})); } } } }
   return members;
 }
+// 成員資料可見範圍一律由後端決定。前端 tab 只係 UI，唔可以當權限。
+// 回傳 'troop' | 'squad' | 'squad_if_leader' | 'self' | 'children'
+// 2026-12-06 私隱修補：以前只靠 index.html 過濾，直接打 API 就繞過（fail-closed：
+// 冇設定＝只見自己；領袖／獲授權勾選者照舊見全旅）。
+function memberVisibilityPolicy_(u){
+  if(!u) return 'self';
+  if(u.role==='parent') return 'children';
+  if(canTickUser_(u) || getRoleLevel(u.role)>=40) return 'troop';   // 領袖／可勾選者照舊見全旅
+  const sheet=getSheet().getSheetByName('SystemConfig');
+  let allow='false', scope='private';
+  if(sheet){
+    const d=sheet.getDataRange().getValues();
+    for(let i=1;i<d.length;i++){
+      const k=String(d[i][0]||'');
+      if(k==='allow_member_view_others') allow=String(d[i][1]||'').trim().toLowerCase();
+      if(k==='member_progress_scope') scope=String(d[i][1]||'').trim().toLowerCase();
+    }
+  }
+  if(allow!=='true') return 'self';        // 預設：只見自己
+  if(scope==='team') return 'squad';
+  if(scope==='team_leaders') return 'squad_if_leader';
+  if(scope==='troop') return 'troop';
+  return 'self';
+}
+// 小隊職務（與前端 index.html:3966 同一份定義）
+function isSquadLeaderUser_(u){
+  const r=String((u&&u.squad_role)||'').trim().toLowerCase();
+  return ['隊長','副隊長','patrol_leader','patrol_assistant'].indexOf(r)>=0;
+}
+// getMembers／讀取面共用同一套可見範圍，避免「load 過咗、getMembers 照漏」。
+function membersForUser_(u){
+  const all=getMembers();
+  if(!u) return [];
+  const policy=memberVisibilityPolicy_(u);
+  if(policy==='troop') return all;
+  const myId=String(u.scoutId||'');
+  if(policy==='squad' || policy==='squad_if_leader'){
+    const me=getUser(myId)||u;
+    const mySquad=String(me.squad||'');
+    const leaderOk=(policy==='squad') || isSquadLeaderUser_(me);
+    if(mySquad && leaderOk){
+      return all.filter(function(m){ return String(m.scoutId)===myId || String(m.squad||'')===mySquad; });
+    }
+  }
+  return all.filter(function(m){ return String(m.scoutId)===myId; });
+}
 function handleLoad(loadUser){
   const ss=getSheet();
   const pSheet=ss.getSheetByName('進度追蹤'); const progress={};
@@ -3257,6 +3306,30 @@ function handleLoad(loadUser){
     for(const y in flat){ if(!inSet(y)) delete flat[y]; }
     for(let i=pending.length-1;i>=0;i--){ if(!inSet(pending[i].scoutId)) pending.splice(i,1); }
     for(const y in other){ if(!inSet(y)) delete other[y]; }
+  }
+  // 2026-12-06 私隱修補：普通成員只可見到 policy 範圍內的人。
+  if(loadUser && loadUser.role!=='parent'){
+    const policy=memberVisibilityPolicy_(loadUser);
+    const myId=String(loadUser.scoutId||'');
+    let inScope;
+    if(policy==='troop'){
+      inScope=function(){ return true; };
+    } else if(policy==='squad' || policy==='squad_if_leader'){
+      const me=getUser(myId)||loadUser;
+      const mySquad=String(me.squad||'');
+      const squadOk=!!mySquad;
+      const leaderOk=(policy==='squad') || isSquadLeaderUser_(me);
+      inScope=function(y,m){ return y===myId || (leaderOk && squadOk && String((m&&m.squad)||'')===mySquad); };
+    } else {
+      inScope=function(y){ return y===myId; };
+    }
+    members=members.filter(function(m){ return inScope(String(m.scoutId),m); });
+    const keep={}; keep[myId]=true;
+    members.forEach(function(m){ keep[String(m.scoutId)]=true; });
+    for(const y in progress){ if(!keep[y]) delete progress[y]; }
+    for(const y in flat){ if(!keep[y]) delete flat[y]; }
+    for(const y in other){ if(!keep[y]) delete other[y]; }
+    for(let i=pending.length-1;i>=0;i--){ if(!keep[String(pending[i].scoutId)]) pending.splice(i,1); }
   }
   // 未登入（apikey 載入）→ 不回傳待批申報；領袖 → 全部；團員 → 只見自己；家長 → 只見子女
   const logReqList=(lrSheet && loadUser) ? getLogRequestsList(isParent?null:(isLogReviewer?null:loadUser.scoutId), parentSet) : [];
